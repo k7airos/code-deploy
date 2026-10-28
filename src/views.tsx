@@ -38,12 +38,13 @@ function LockRow({ label, on, detail }: { label: string; on: boolean; detail?: s
 
 // 配置详情：A 源 → 流程 → B 目标 → 保护；详情页逐行展示锁，发布确认页收成一行。
 export function detailRows(profile: Profile, project: ProjectInfo, here: string, chips = false, gaps = true): ReactNode[] {
-  const locked = profile.lockDirectory || profile.lockMapping;
+  const locked = profile.switchDirectory || profile.lockDirectory || profile.lockMapping;
   const rows: ReactNode[] = [
     <Heading key="a" mark="A" title="本地源" />,
     <Field key="dir" label="目录">
       <Box><Box minWidth={0} flexShrink={1}><Value middle>{locked ? profile.projectDir : here}</Value></Box>
-        {!locked && <Box flexShrink={0} marginLeft={1}><Text color={colors.muted}>启动目录</Text></Box>}</Box>
+        {!locked && <Box flexShrink={0} marginLeft={1}><Text color={colors.muted}>启动目录</Text></Box>}
+        {profile.switchDirectory && <Box flexShrink={0} marginLeft={1}><Text color={colors.muted}>自动切换</Text></Box>}</Box>
     </Field>,
     <Field key="git" label="Git"><Value color={toneColor[project.tone]}>{project.text}</Value></Field>,
     ...(gaps ? [<Gap key="g1" />] : []),
@@ -61,11 +62,12 @@ export function detailRows(profile: Profile, project: ProjectInfo, here: string,
   const mapping = profile.mapping ? dirList(profile.mapping.remoteDirs) : "未绑定";
   if (chips) {
     rows.push(<Text key="chips" wrap="truncate-end">
-      <Dot on={profile.lockDirectory} /> 目录锁  <Dot on={profile.lockBranch} /> 分支锁{profile.lockBranch ? ` ${profile.expectedBranch}` : ""}  <Dot on={profile.lockMapping} /> 映射锁  <Dot on={profile.checkGit} /> Git 检查
+      <Dot on={profile.lockDirectory} /> 目录锁  <Dot on={profile.switchDirectory} /> 自动切换  <Dot on={profile.lockBranch} /> 分支锁{profile.lockBranch ? ` ${profile.expectedBranch}` : ""}  <Dot on={profile.lockMapping} /> 映射锁  <Dot on={profile.checkGit} /> Git 检查
     </Text>);
   } else {
     rows.push(
       <LockRow key="l1" label="目录锁" on={profile.lockDirectory} detail={profile.projectDir} />,
+      <LockRow key="l0" label="自动切换" on={profile.switchDirectory} detail={profile.projectDir} />,
       <LockRow key="l2" label="分支锁" on={profile.lockBranch} detail={profile.expectedBranch} />,
       <LockRow key="l3" label="映射锁" on={profile.lockMapping} detail={mapping} />,
       <LockRow key="l4" label="Git 检查" on={profile.checkGit} detail="异常需确认" />

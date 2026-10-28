@@ -46,7 +46,7 @@ async function main() {
   if (command === "list") {
     if (!config.profiles.length) console.log("暂无环境，运行 code-deploy 新建。");
     for (const profile of config.profiles) {
-      console.log(`${profile.id}  ${profile.name}\n  A: ${profile.lockDirectory || profile.lockMapping ? profile.projectDir : "启动目录"}\n  B: ${profile.user}@${profile.host}:${profile.port}\n${profile.remoteDirs.map(dir => `     ${dir}`).join("\n")}\n  目录锁: ${profile.lockDirectory} · 分支锁: ${profile.lockBranch ? profile.expectedBranch : "关闭"} · 映射锁: ${profile.lockMapping} · Git 检查: ${profile.checkGit}\n`);
+      console.log(`${profile.id}  ${profile.name}\n  A: ${profile.switchDirectory || profile.lockDirectory || profile.lockMapping ? profile.projectDir : "启动目录"}\n  B: ${profile.user}@${profile.host}:${profile.port}\n${profile.remoteDirs.map(dir => `     ${dir}`).join("\n")}\n  目录锁: ${profile.lockDirectory} · 自动切换: ${profile.switchDirectory} · 分支锁: ${profile.lockBranch ? profile.expectedBranch : "关闭"} · 映射锁: ${profile.lockMapping} · Git 检查: ${profile.checkGit}\n`);
     }
     return;
   }
@@ -72,7 +72,7 @@ async function main() {
         if (project.warnings.length) console.log(`Git 状态提醒：\n${project.warnings.join("\n\n")}`);
         console.log(await checkServer(profile, controller.signal));
       } else {
-        console.log(`发布 ${profile.name}\nA: ${process.cwd()}\nB: ${profile.user}@${profile.host}:${profile.port}\n${profile.remoteDirs.map(dir => `   ${dir}`).join("\n")}`);
+        console.log(`发布 ${profile.name}\nA: ${profile.switchDirectory ? profile.projectDir : process.cwd()}\nB: ${profile.user}@${profile.host}:${profile.port}\n${profile.remoteDirs.map(dir => `   ${dir}`).join("\n")}`);
         const started = Date.now();
         await deploy(profile, event => {
           if (event.type === "step") console.log(`\n[${event.index! + 1}/${steps.length}] ${event.text}`);

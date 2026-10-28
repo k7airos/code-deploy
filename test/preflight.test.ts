@@ -77,6 +77,10 @@ test("目录锁、分支锁和映射锁独立生效；其他配置不能破坏�
   await assert.rejects(inspectProject({ ...profile, lockBranch: true, expectedBranch: "release" }), /分支不匹配/);
   await mkdir("child");
   await assert.rejects(inspectProject({ ...profile, lockDirectory: true }, undefined, false, path.join(directory, "child")), /本地目录已锁定/);
+  // 自动切换忽略启动目录，直接进入目录 A，目录锁随之满足
+  const switched = await inspectProject({ ...profile, projectDir: directory, switchDirectory: true, lockDirectory: true }, undefined, false, path.join(directory, "child"));
+  assert.equal(switched.directory, directory);
+  assert.equal(switched.branch, "main");
   const locked = await captureMapping(profile);
   assert.equal(locked.lockDirectory, false);
   assert.equal(locked.mapping!.branch, "main");

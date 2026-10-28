@@ -8,10 +8,10 @@ export type ProjectState = {
   upstream: string; ahead: number; behind: number; warnings: string[]; fingerprint: string;
 };
 
-// 当前目录就是实际源目录；目录锁不会偷偷切换到另一个工作区。
+// 默认以当前目录为源目录；只有显式开启自动切换时才改用本地目录 A。
 export async function inspectProject(profile: Profile, signal?: AbortSignal, refresh = false, cwd = process.cwd()): Promise<ProjectState> {
   profileSchema.parse(profile);
-  const directory = await realpath(cwd);
+  const directory = await realpath(profile.switchDirectory ? profile.projectDir : cwd);
   if (!(await stat(directory)).isDirectory()) throw new Error("源目录不是目录");
   if (profile.lockDirectory || profile.lockMapping) {
     const expected = await realpath(profile.projectDir);

@@ -82,7 +82,7 @@ test("开关字段空格切换，登录方式方向键循环", async () => {
   const key = async (value: string) => { instance.stdin.write(value); await setTimeout(40); };
   try {
     await setTimeout(70);
-    for (let i = 0; i < 13; i++) await key("\u001b[B"); // id → checkGit
+    for (let i = 0; i < 14; i++) await key("\u001b[B"); // id → checkGit
     assert.match(instance.lastFrame()!, /Git 状态检查\s+● 开启/);
     await key(" "); // 开启 → 关闭
     assert.match(instance.lastFrame()!, /Git 状态检查\s+○ 开启\s+● 关闭/);

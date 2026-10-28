@@ -53,6 +53,7 @@ export const profileSchema = z.object({
   passwordEnv: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "环境变量名称无效"),
   password: singleLine.optional(),
   lockDirectory: z.boolean().default(false),
+  switchDirectory: z.boolean().default(false),
   lockBranch: z.boolean().default(false),
   lockMapping: z.boolean().default(false),
   checkGit: z.boolean().default(true),
@@ -134,6 +135,6 @@ export function newProfile(): Profile {
     id: "", name: "", projectDir: process.cwd(), host: "", user: process.env.USER || "deploy", port: 22,
     remoteDirs: [], buildCommand: "", outputDir: ".",
     expectedBranch: "", auth: "ssh", passwordEnv: "DEPLOY_SERVER_PASSWORD",
-    lockDirectory: false, lockBranch: false, lockMapping: false, checkGit: true
+    lockDirectory: false, switchDirectory: false, lockBranch: false, lockMapping: false, checkGit: true
   };
 }

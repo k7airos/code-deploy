@@ -17,6 +17,7 @@
       "auth": "env",
       "passwordEnv": "DEPLOY_SERVER_PASSWORD",
       "lockDirectory": false,
+      "switchDirectory": false,
       "lockBranch": false,
       "lockMapping": false,
       "checkGit": true
