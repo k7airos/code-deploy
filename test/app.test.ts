@@ -99,7 +99,7 @@ test("开关字段空格切换，登录方式方向键循环", async () => {
 test("TUI 显示 Git 提醒并等待选择，拒绝后结束发布", async () => {
   const temporary = await mkdtemp(path.join(tmpdir(), "code-deploy-tui-git-test-"));
   const originalCwd = process.cwd();
-  const instance = render(createElement(App, { initialId: profile.id, initialConfig: { version: 1, profiles: [profile] } }));
+  const instance = render(createElement(App, { initialId: profile.id, initialConfig: { version: 1, profiles: [profile] }, historyPath: path.join(temporary, "history.json") }));
   try {
     // 用本地临时仓库代替真实仓库：预检不依赖网络 fetch，用例结果稳定。
     await run("git", ["init", "-b", "main"], { cwd: temporary });
@@ -183,4 +183,39 @@ test("向导支持修改远程临时目录，留空回车回退为 /tmp", async 
     await key("\u0013");
     assert.equal(saved?.remoteTempDir, "/var/tmp/deploy");
   } finally { instance.unmount(); instance.cleanup(); }
+});
+
+test("向导 Tab 跨分组跳转并显示未保存标记；仪表盘 h 进入发布历史", async () => {
+  const wizard = render(createElement(Settings, {
+    config: { version: 1, profiles: [profile] }, profile,
+    onSave: async () => {}, onCancel: () => {}
+  }));
+  const wkey = async (value: string) => { wizard.stdin.write(value); await setTimeout(40); };
+  try {
+    await setTimeout(70);
+    await wkey("\t"); // 基础 → 服务器
+    assert.match(wizard.lastFrame()!, /目标服务器/);
+    await wkey("\t"); // 服务器 → 构建
+    assert.match(wizard.lastFrame()!, /构建命令/);
+    await wkey("echo hi");
+    await wkey("\r"); // 修改内容触发未保存标记
+    assert.match(wizard.lastFrame()!, /● 未保存/);
+  } finally { wizard.unmount(); wizard.cleanup(); }
+
+  const app = render(createElement(App, {
+    initialConfig: { version: 1, profiles: [profile] },
+    initialHistory: [{
+      id: "h1", profileId: profile.id, profileName: profile.name, timestamp: Date.now() - 5000,
+      status: "success", durationMs: 1500, branch: "main", commit: "abcdef12", archiveBytes: 1024, remoteDirs: ["/srv/web"]
+    }]
+  }));
+  try {
+    await setTimeout(80);
+    assert.match(app.lastFrame()!, /最近发布/);
+    app.stdin.write("h"); await setTimeout(60);
+    assert.match(app.lastFrame()!, /发布历史/);
+    assert.match(app.lastFrame()!, /main@abcdef1/);
+    app.stdin.write("\u001b"); await setTimeout(60);
+    assert.match(app.lastFrame()!, /Enter 发布/);
+  } finally { app.unmount(); app.cleanup(); }
 });

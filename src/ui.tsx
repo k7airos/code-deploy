@@ -82,16 +82,17 @@ export function useScroll(total: number, height: number, follow = false) {
 }
 
 // 固定高度的滚动视口，右侧始终预留一列滚动条，避免出现时挤压内容宽度。
-export function Viewport({ rows, height, offset }: { rows: ReactNode[]; height: number; offset: number }) {
-  const total = rows.length;
+export function Viewport({ rows, height, offset, total = rows.length, thumbOffset = offset }: {
+  rows: ReactNode[]; height: number; offset: number; total?: number; thumbOffset?: number;
+}) {
   const max = Math.max(0, total - height);
   const visible = rows.slice(offset, offset + height);
   const scrollable = max > 0;
   const thumb = Math.max(1, Math.round(height * height / Math.max(total, 1)));
-  const top = max ? Math.round(offset / max * (height - thumb)) : 0;
+  const top = max ? Math.round(thumbOffset / max * (height - thumb)) : 0;
   return <Box height={height} flexShrink={0}>
     <Box flexDirection="column" flexGrow={1} minWidth={0} overflow="hidden">
-      {visible.map((row, index) => <Box key={offset + index} height={1} flexShrink={0}>{row}</Box>)}
+      {visible.map((row, index) => <Box key={index} height={1} flexShrink={0}>{row}</Box>)}
     </Box>
     <Box flexDirection="column" width={1} marginLeft={1} flexShrink={0}>
       {Array.from({ length: height }, (_, index) => scrollable

@@ -9,8 +9,9 @@ export type ProjectState = {
 };
 
 // 默认以当前目录为源目录；只有显式开启自动切换时才改用本地目录 A。
-export async function inspectProject(profile: Profile, signal?: AbortSignal, refresh = false, cwd = process.cwd()): Promise<ProjectState> {
+export async function inspectProject(profile: Profile, signal?: AbortSignal, refresh = false, cwd = process.cwd(), onStatus?: (text: string) => void): Promise<ProjectState> {
   profileSchema.parse(profile);
+  onStatus?.("检查源目录与锁定规则…");
   const directory = await realpath(profile.switchDirectory ? profile.projectDir : cwd);
   if (!(await stat(directory)).isDirectory()) throw new Error("源目录不是目录");
   if (profile.lockDirectory || profile.lockMapping) {
@@ -46,12 +47,16 @@ export async function inspectProject(profile: Profile, signal?: AbortSignal, ref
   if (refresh) {
     try {
       const remote = await git(["config", "--get", `branch.${state.branch}.remote`]);
-      if (remote && remote !== ".") await git(["fetch", "--no-tags", "--", remote]);
+      if (remote && remote !== ".") {
+        onStatus?.(`刷新上游分支 (${remote})…`);
+        await git(["fetch", "--no-tags", "--", remote]);
+      }
     } catch (error) {
       if (signal?.aborted) throw error;
       state.warnings.push(`刷新远程分支失败，未拉取状态可能过期：\n${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  onStatus?.("比对本地与上游提交…");
   const [ahead, behind] = (await git(["rev-list", "--left-right", "--count", "HEAD...@{upstream}"])).split(/\s+/).map(Number);
   state.ahead = ahead!;
   state.behind = behind!;
@@ -101,14 +106,14 @@ export class GitConfirmationRequired extends Error {
 export type ConfirmGit = (state: ProjectState) => Promise<boolean>;
 
 // TUI 和命令行共用确认入口，默认拒绝无交互的异常状态发布。
-export async function prepareRelease(profile: Profile, signal?: AbortSignal, confirm?: ConfirmGit): Promise<ProjectState> {
-  let state = await inspectProject(profile, signal, profile.checkGit);
+export async function prepareRelease(profile: Profile, signal?: AbortSignal, confirm?: ConfirmGit, onStatus?: (text: string) => void): Promise<ProjectState> {
+  let state = await inspectProject(profile, signal, profile.checkGit, process.cwd(), onStatus);
   while (state.warnings.length) {
     if (!confirm) throw new GitConfirmationRequired(state);
     if (!await confirm(state)) throw new Error("已取消发布");
     const current = await inspectProject(profile, signal, false);
     if (current.fingerprint === state.fingerprint) return current;
-    state = await inspectProject(profile, signal, profile.checkGit);
+    state = await inspectProject(profile, signal, profile.checkGit, process.cwd(), onStatus);
   }
   return state;
 }

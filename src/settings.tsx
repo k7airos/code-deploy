@@ -50,13 +50,15 @@ export function Settings({ config, profile, initial, width: availableWidth, heig
   config: Config; profile?: Profile; initial?: Profile; width?: number; height?: number;
   onSave: (profile: Profile) => Promise<void>; onCancel: () => void;
 }) {
-  const [draft, setDraft] = useState<Profile>(initial || profile || newProfile);
+  const [base] = useState<Profile>(() => initial || profile || newProfile());
+  const [draft, setDraft] = useState<Profile>(base);
   const [step, setStep] = useState(0);
   const [choice, setChoice] = useState(0);
   const [enteringPassword, setEnteringPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [typed, setTyped] = useState("");
+  const dirty = JSON.stringify(draft) !== JSON.stringify(base);
   const field = fields[step];
   const done = step >= fields.length;
   const fixed = field?.key === "id" && Boolean(profile);
@@ -69,7 +71,12 @@ export function Settings({ config, profile, initial, width: availableWidth, heig
   const window = useWindowSize();
   const width = Math.min(availableWidth ?? window.columns - 2, 100);
   const height = availableHeight ?? window.rows - 4;
-  const hint = field ? wrapText(field.hint, width - 4) : [];
+  const rawHint = field
+    ? (field.key === "passwordEnv" && draft.auth !== "env"
+      ? `${field.hint}（当前登录方式为 ${authNames[draft.auth]}，此项不会生效，可直接回车跳过）`
+      : field.hint)
+    : "";
+  const hint = rawHint ? wrapText(rawHint, width - 4) : [];
   const extras = (draft.lockMapping && draft.mapping ? 1 : 0) + (error ? 1 : 0);
   const cardRows = done ? 3 + (enteringPassword ? 1 : 0) : 3 + hint.length + (isDirs && draft.remoteDirs.length ? 1 : 0);
   const room = Math.max(0, height - 3 - cardRows - extras);
@@ -147,6 +154,18 @@ export function Settings({ config, profile, initial, width: availableWidth, heig
     }
     if (key.upArrow) { setError(""); setTyped(""); setStep(Math.max(0, step - 1)); return; }
     if (key.downArrow) { setTyped(""); advance(); return; }
+    if (key.tab) {
+      setError(""); setTyped("");
+      if (key.shift) {
+        const targetSection = Math.max(0, field.section - 1);
+        const target = fields.findIndex(item => item.section === targetSection);
+        setStep(target >= 0 ? target : 0);
+      } else {
+        const next = fields.findIndex(item => item.section > field.section);
+        setStep(next >= 0 ? next : fields.length);
+      }
+      return;
+    }
     if (fixed || locked) { if (key.return) advance(); return; }
     if (isBoolean) {
       if (input === " " || key.leftArrow || key.rightArrow) toggleBoolean();
@@ -177,13 +196,14 @@ export function Settings({ config, profile, initial, width: availableWidth, heig
   const shown = done ? [] : fields.slice(hidden, step);
   const hints: [string, string][] = enteringPassword ? [["Enter", "保存密码"], ["Esc", "返回"]]
     : done ? [["←→", "选择"], ["Enter", "确认"], ["↑", "返回修改"], ["PgUp/PgDn · Ctrl+U/D", "滚动"], ["Ctrl+S", "保存"], ["Esc", "取消"]]
-      : isBoolean || isAuth ? [["←→ 空格", "切换"], ["Enter", "确认"], ["↑↓", "上一项/下一项"], ["Ctrl+S", "保存"], ["Esc", "取消"]]
-        : [["Enter", "确认"], ["↑↓", "上一项/跳过"], ["Ctrl+S", "保存"], ["Esc", "取消"]];
+      : isBoolean || isAuth ? [["←→ 空格", "切换"], ["Enter", "确认"], ["Tab", "下一分组"], ["↑↓", "上一项/下一项"], ["Ctrl+S", "保存"], ["Esc", "取消"]]
+        : [["Enter", "确认"], ["Tab", "下一分组"], ["↑↓", "上一项/跳过"], ["Ctrl+S", "保存"], ["Esc", "取消"]];
 
   return <Box flexDirection="column" height={height}>
     <Box justifyContent="space-between">
       <Text wrap="truncate-end">
-        <Text bold color={colors.warm}>{profile ? "编辑配置" : "新建配置"}</Text>{"   "}
+        <Text bold color={colors.warm}>{profile ? "编辑配置" : "新建配置"}</Text>
+        {dirty && <Text color={colors.warm}> ● 未保存</Text>}{"   "}
         {tracker.map(({ name, index }) => <Text key={name} color={index < current ? colors.good : index === current ? colors.accent : colors.muted} bold={index === current}>
           {index > 0 && !compact ? <Text color={colors.line}>{"  ─  "}</Text> : null}{index < current ? "✓" : index === current ? "●" : "○"} {name}
         </Text>)}

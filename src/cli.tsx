@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
+import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { render } from "ink";
 import { App } from "./app.js";
 import { configFile, loadConfig, saveConfig } from "./config.js";
-import { checkServer, deploy, steps } from "./deploy.js";
+import { checkServer, deploy, steps, type DeployMetrics } from "./deploy.js";
+import { appendHistory } from "./history.js";
 import { inspectProject } from "./preflight.js";
+import { formatBytes } from "./text.js";
 
 const help = `DEPLOY · 本地目录 A → 服务器目录 B
 
@@ -74,18 +77,52 @@ async function main() {
       } else {
         console.log(`发布 ${profile.name}\nA: ${profile.switchDirectory ? profile.projectDir : process.cwd()}\nB: ${profile.user}@${profile.host}:${profile.port}\n${profile.remoteDirs.map(dir => `   ${dir}`).join("\n")}`);
         const started = Date.now();
-        await deploy(profile, event => {
-          if (event.type === "step") console.log(`\n[${event.index! + 1}/${steps.length}] ${event.text}`);
-          else process.stdout.write(event.text);
-        }, controller.signal, process.stdin.isTTY && process.stdout.isTTY ? async state => {
-          console.log(`\nGit 状态需要确认：\n${state.warnings.join("\n\n")}`);
-          const prompt = createInterface({ input: process.stdin, output: process.stdout });
-          try {
-            const answer = await prompt.question("仍使用当前本地内容发布？ [y/N] ", { signal: controller.signal });
-            return answer.trim().toLowerCase() === "y";
-          } finally { prompt.close(); }
-        } : undefined);
-        console.log(`\n部署完成，用时 ${((Date.now() - started) / 1000).toFixed(1)}s。`);
+        let metrics: DeployMetrics = {};
+        let status: "success" | "error" | "cancelled" = "success";
+        let failureMessage: string | undefined;
+        try {
+          await deploy(profile, event => {
+            if (event.type === "step") console.log(`\n[${event.index + 1}/${steps.length}] ${event.text}`);
+            else if (event.type === "log") process.stdout.write(event.text);
+            else if (event.type === "metric") metrics = { ...metrics, ...event.metrics };
+          }, controller.signal, process.stdin.isTTY && process.stdout.isTTY ? async state => {
+            console.log(`\nGit 状态需要确认：\n${state.warnings.join("\n\n")}`);
+            const prompt = createInterface({ input: process.stdin, output: process.stdout });
+            try {
+              const answer = await prompt.question("仍使用当前本地内容发布？ [y/N] ", { signal: controller.signal });
+              return answer.trim().toLowerCase() === "y";
+            } finally { prompt.close(); }
+          } : undefined);
+          const durationMs = Date.now() - started;
+          const summary = [
+            `用时 ${(durationMs / 1000).toFixed(1)}s`,
+            metrics.branch ? `${metrics.branch}${metrics.commit ? `@${metrics.commit.slice(0, 7)}` : ""}` : "",
+            metrics.archiveBytes ? `归档 ${formatBytes(metrics.archiveBytes)}` : "",
+            metrics.uploadBytesPerSec ? `均速 ${formatBytes(metrics.uploadBytesPerSec)}/s` : ""
+          ].filter(Boolean).join(" · ");
+          console.log(`\n部署完成，${summary}。`);
+        } catch (error) {
+          status = controller.signal.aborted ? "cancelled" : "error";
+          failureMessage = error instanceof Error ? error.message : String(error);
+          throw error;
+        } finally {
+          await appendHistory({
+            id: randomUUID(),
+            profileId: profile.id,
+            profileName: profile.name,
+            timestamp: started,
+            status,
+            durationMs: Date.now() - started,
+            branch: metrics.branch,
+            commit: metrics.commit,
+            fileCount: metrics.fileCount,
+            outputBytes: metrics.outputBytes,
+            archiveBytes: metrics.archiveBytes,
+            uploadBytesPerSec: metrics.uploadBytesPerSec,
+            remoteDirs: [...profile.remoteDirs],
+            ...(failureMessage ? { error: failureMessage } : {})
+          }).catch(() => {});
+        }
       }
     } finally {
       process.off("SIGINT", abort);

@@ -7,7 +7,7 @@ import { setTimeout } from "node:timers/promises";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { isSafeRemoteDir, isSafeRemoteTempDir, loadConfig, profileSchema, saveConfig, newProfile, type Profile } from "../src/config.js";
-import { deploy, formatRemoteOutput, quote, remoteDeployScript, run } from "../src/deploy.js";
+import { checkServer, deploy, formatRemoteOutput, quote, remoteDeployScript, run, type DeployEvent, type DeployMetrics } from "../src/deploy.js";
 import { resolvePassword } from "../src/credentials.js";
 
 const profile: Profile = {
@@ -384,4 +384,76 @@ test("远程输出中的 version.json 解析为逐行键值，非法内容保留
   assert.equal(formatRemoteOutput("无标记输出"), "无标记输出");
   const broken = raw.replace('"meta"', 'meta'); // 去掉引号制造非法 JSON
   assert.ok(formatRemoteOutput(broken).includes('"name":"app"')); // 非法 JSON 保留原文
+});
+
+test("deploy 输出全链路指标与进度状态；远端临时目录空间不足提前阻断", { skip: posixOnly }, async () => {
+  const temporary = await realpath(await mkdtemp(path.join(tmpdir(), "code-deploy-obs-test-")));
+  const originalPath = process.env.PATH;
+  const originalCwd = process.cwd();
+  try {
+    const project = path.join(temporary, "project");
+    const bin = path.join(temporary, "bin");
+    const target = path.join(temporary, "server/dist");
+    const customTmp = path.join(temporary, "custom-tmp");
+    await mkdir(project); await mkdir(bin);
+    const options = `while [ "$#" -gt 0 ]; do case "$1" in -o|-p|-P) shift 2;; *) break;; esac; done`;
+    await writeFile(path.join(bin, "scp"), `#!/bin/sh\n${options}\ncp "$1" "\${2#*:}"\n`, { mode: 0o700 });
+    await writeFile(path.join(bin, "ssh"), `#!/bin/sh\n${options}\nshift\nexec /bin/sh -c "$1"\n`, { mode: 0o700 });
+    process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
+    process.chdir(project);
+
+    const events: DeployEvent[] = [];
+    let metrics: DeployMetrics = {};
+    await deploy({
+      ...profile, projectDir: project, lockBranch: false, checkGit: false,
+      buildCommand: "mkdir -p dist && printf hello > dist/index.html",
+      remoteDirs: [target], remoteTempDir: customTmp
+    }, event => {
+      events.push(event);
+      if (event.type === "metric") metrics = { ...metrics, ...event.metrics };
+    });
+    assert.equal(metrics.fileCount, 1);
+    assert.equal(metrics.outputBytes, 5);
+    assert.ok((metrics.archiveBytes ?? 0) > 0);
+    assert.ok((metrics.uploadBytesPerSec ?? 0) > 0);
+    assert.equal(metrics.targetIndex, 1);
+    assert.equal(metrics.targetTotal, 1);
+    assert.ok(events.some(event => event.type === "status" && event.text.includes("切换目标 1/1")));
+
+    // 模拟 df -Pk 返回 0 KiB 可用空间，应在 scp 上传前立即阻断并清理临时目录。
+    await writeFile(path.join(bin, "df"), "#!/bin/sh\necho 'Filesystem 1024-blocks Used Available Capacity Mounted on'\necho '/dev/fake 1000 1000 0 100% /tmp'\n", { mode: 0o700 });
+    await writeFile(path.join(bin, "scp"), "#!/bin/sh\nexit 99\n", { mode: 0o700 });
+    await assert.rejects(deploy({
+      ...profile, projectDir: project, lockBranch: false, checkGit: false,
+      buildCommand: "", outputDir: "dist", remoteDirs: [target], remoteTempDir: customTmp
+    }, () => {}), /可用空间仅/);
+    assert.deepEqual(await import("node:fs/promises").then(fs => fs.readdir(customTmp)), []);
+  } finally {
+    process.chdir(originalCwd);
+    process.env.PATH = originalPath;
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("checkServer 输出磁盘信息、旧备份数量与格式化后的 version.json", { skip: posixOnly }, async () => {
+  const temporary = await realpath(await mkdtemp(path.join(tmpdir(), "code-deploy-check-test-")));
+  const originalPath = process.env.PATH;
+  try {
+    const bin = path.join(temporary, "bin");
+    const parent = path.join(temporary, "srv");
+    const target = path.join(parent, "dist");
+    await mkdir(bin); await mkdir(target, { recursive: true });
+    await mkdir(path.join(parent, ".dist.backup-old1"));
+    await writeFile(path.join(target, "version.json"), '{"version":"2.0.0"}');
+    const options = `while [ "$#" -gt 0 ]; do case "$1" in -o|-p|-P) shift 2;; *) break;; esac; done`;
+    await writeFile(path.join(bin, "ssh"), `#!/bin/sh\n${options}\nshift\nexec /bin/sh -c "$1"\n`, { mode: 0o700 });
+    process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
+    const result = await checkServer({ ...profile, remoteDirs: [target], remoteTempDir: temporary });
+    assert.match(result, /== 临时目录:/);
+    assert.match(result, /旧版本备份: 1 份/);
+    assert.match(result, /version\.json\n {2}version: 2\.0\.0/);
+  } finally {
+    process.env.PATH = originalPath;
+    await rm(temporary, { recursive: true, force: true });
+  }
 });
