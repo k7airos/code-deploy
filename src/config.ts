@@ -8,12 +8,23 @@ import { z } from "zod";
 export const configFile = process.env.CODE_DEPLOY_CONFIG || path.join(homedir(), ".config/code-deploy/config.json");
 const singleLine = z.string().refine(value => !/[\x00-\x1f\x7f]/.test(value), "不能包含控制字符");
 
+const systemDirs = ["bin", "sbin", "etc", "usr", "lib", "lib64", "proc", "sys", "dev", "boot", "run"];
+
+function isSafeRemotePath(value: string, minParts: number): boolean {
+  const parts = value.split("/").filter(Boolean);
+  return value.startsWith("/") && parts.length >= minParts &&
+    !/[\x00-\x1f\x7f]/.test(value) && !parts.some(part => part === "." || part === "..") &&
+    !systemDirs.includes(parts[0]!);
+}
+
 // 拒绝根目录、系统目录及带跳转的路径，降低误覆盖风险。
 export function isSafeRemoteDir(value: string): boolean {
-  const parts = value.split("/").filter(Boolean);
-  return value.startsWith("/") && parts.length >= 2 &&
-    !/[\x00-\x1f\x7f]/.test(value) && !parts.some(part => part === "." || part === "..") &&
-    !["bin", "sbin", "etc", "usr", "lib", "lib64", "proc", "sys", "dev", "boot", "run"].includes(parts[0]!);
+  return isSafeRemotePath(value, 2);
+}
+
+// 远程临时目录允许单级绝对路径（如 /tmp），但仍拒绝根目录与系统目录。
+export function isSafeRemoteTempDir(value: string): boolean {
+  return isSafeRemotePath(value, 1);
 }
 
 // 按完整路径段判断重叠，避免把 app 与 app2 当作父子目录。
@@ -46,6 +57,7 @@ export const profileSchema = z.object({
   user: z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/, "请输入服务器账号"),
   port: z.number().int().min(1).max(65535),
   remoteDirs: remoteDirsSchema,
+  remoteTempDir: z.string().refine(isSafeRemoteTempDir, "远程临时目录必须是有效的绝对路径，且不能是根目录或系统目录").default("/tmp"),
   buildCommand: singleLine,
   outputDir: singleLine.min(1).refine(value => !path.isAbsolute(value) && !value.split(/[\\/]/).includes(".."), "发布内容必须是源目录内的相对路径，或使用 . 发布源目录本身"),
   expectedBranch: singleLine,
@@ -133,7 +145,7 @@ export async function saveConfig(config: Config, file = configFile): Promise<voi
 export function newProfile(): Profile {
   return {
     id: "", name: "", projectDir: process.cwd(), host: "", user: process.env.USER || "deploy", port: 22,
-    remoteDirs: [], buildCommand: "", outputDir: ".",
+    remoteDirs: [], remoteTempDir: "/tmp", buildCommand: "", outputDir: ".",
     expectedBranch: "", auth: "ssh", passwordEnv: "DEPLOY_SERVER_PASSWORD",
     lockDirectory: false, switchDirectory: false, lockBranch: false, lockMapping: false, checkGit: true
   };

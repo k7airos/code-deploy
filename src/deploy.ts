@@ -160,7 +160,8 @@ export async function deploy(profile: Profile, emit: (event: DeployEvent) => voi
   const temporary = await mkdtemp(path.join(tmpdir(), "code-deploy-build-"));
   const token = randomUUID();
   const localArchive = path.join(temporary, "dist.tar.gz");
-  const remoteTemporary = `/tmp/code-deploy-${token}`;
+  const remoteTempBase = path.posix.normalize(profile.remoteTempDir).replace(/\/$/, "");
+  const remoteTemporary = `${remoteTempBase}/code-deploy-${token}`;
   const remoteArchive = `${remoteTemporary}/archive.tar.gz`;
   try {
     step(2);
@@ -169,8 +170,8 @@ export async function deploy(profile: Profile, emit: (event: DeployEvent) => voi
     });
     await withSsh(profile, async ssh => {
       const destination = `${profile.user}@${profile.host}`;
-      // 私有目录保护上传产物；目录名冲突时拒绝复用。
-      await ssh("ssh", [destination, `umask 077\nmkdir ${quote(remoteTemporary)}`], { signal });
+      // 私有目录保护上传产物；基础目录不存在时自动创建，子目录名冲突时拒绝复用。
+      await ssh("ssh", [destination, `set -eu\nmkdir -p ${quote(remoteTempBase)}\numask 077\nmkdir ${quote(remoteTemporary)}`], { signal });
       try {
         await ssh("scp", [localArchive, `${profile.user}@${profile.host.includes(":") ? `[${profile.host}]` : profile.host}:${remoteArchive}`], { signal, onOutput: log });
         step(3);

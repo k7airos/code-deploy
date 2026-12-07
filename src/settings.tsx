@@ -22,6 +22,7 @@ const fields: FieldDef[] = [
   { key: "user", label: "登录账号", hint: "服务器上的 SSH 登录账号", section: 1 },
   { key: "port", label: "SSH 端口", hint: "服务器的 SSH 端口", section: 1 },
   { key: "remoteDirs", label: "远程目录 B", hint: "可配置多个目录，逐个回车添加；留空回车完成，空输入退格删除最后一个", section: 1 },
+  { key: "remoteTempDir", label: "远程临时目录", hint: "上传压缩包时在服务器使用的临时目录，默认 /tmp（根分区满时可改为 /data/tmp 等）", section: 1 },
   { key: "buildCommand", label: "构建命令", hint: "在源目录执行，如 pnpm build；留空表示直接发布已有内容", section: 2 },
   { key: "outputDir", label: "发布内容", hint: "源目录内的相对路径；. 表示整个源目录，dist 表示构建产物", section: 2 },
   { key: "expectedBranch", label: "指定分支", hint: "开启分支锁时必须填写；关闭时仅保存此值，不限制发布", section: 3 },
@@ -100,6 +101,7 @@ export function Settings({ config, profile, initial, width: availableWidth, heig
       return;
     }
     let value: string | number = field.key === "port" ? Number(raw) : raw.trim();
+    if (field.key === "remoteTempDir" && value === "") value = "/tmp";
     if (field.key === "projectDir" && typeof value === "string" && value.startsWith("~/")) value = `${homedir()}/${value.slice(2)}`;
     const result = profileSchema.shape[field.key].safeParse(value);
     if (!result.success) { setError(result.error.issues[0]!.message); return; }

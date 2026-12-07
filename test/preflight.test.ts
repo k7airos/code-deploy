@@ -33,10 +33,11 @@ test("通用默认配置、非 Git 目录与旧配置迁移", async () => fixtur
   await assert.rejects(prepareRelease(profile), GitConfirmationRequired);
   assert.equal((await prepareRelease({ ...profile, checkGit: false })).warnings.length, 0);
   const file = path.join(directory, "legacy.json");
-  const { lockBranch, lockDirectory, lockMapping, checkGit, remoteDirs, ...legacy } = profile;
+  const { lockBranch, lockDirectory, lockMapping, checkGit, remoteDirs, remoteTempDir, ...legacy } = profile;
   await writeFile(file, JSON.stringify({ version: 1, profiles: [{ ...legacy, remoteDir: "/srv/app", expectedBranch: "release" }] }));
   const migrated = (await loadConfig(file)).profiles[0]!;
   assert.deepEqual(migrated.remoteDirs, ["/srv/app"]); // 旧配置的单个远程目录迁移为列表
+  assert.equal(migrated.remoteTempDir, "/tmp");
   assert.equal(migrated.lockDirectory, true);
   assert.equal(migrated.lockBranch, true);
   assert.equal(migrated.lockMapping, false);

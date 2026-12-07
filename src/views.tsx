@@ -56,6 +56,7 @@ export function detailRows(profile: Profile, project: ProjectInfo, here: string,
     <Heading key="b" mark="B" title="远程目标" />,
     <Field key="host" label="服务器"><Value>{profile.user}@{profile.host}:{profile.port}</Value></Field>,
     ...profile.remoteDirs.map((dir, index) => <Field key={dir} label={index ? "" : "目录"}><Value middle>{dir}</Value></Field>),
+    <Field key="tmp" label="临时目录"><Value color={profile.remoteTempDir === "/tmp" ? colors.muted : undefined} middle>{profile.remoteTempDir}</Value></Field>,
     ...(gaps ? [<Gap key="g3" />] : []),
     <Heading key="lock" mark="◆" title="保护" />
   ];

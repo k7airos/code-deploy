@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { isSafeRemoteDir, loadConfig, profileSchema, saveConfig, newProfile, type Profile } from "../src/config.js";
+import { isSafeRemoteDir, isSafeRemoteTempDir, loadConfig, profileSchema, saveConfig, newProfile, type Profile } from "../src/config.js";
 import { deploy, formatRemoteOutput, quote, remoteDeployScript, run } from "../src/deploy.js";
 import { resolvePassword } from "../src/credentials.js";
 
@@ -47,6 +47,16 @@ test("配置校验、原子保存、文件权限和损坏文件保护", async ()
       assert.equal(profileSchema.safeParse({ ...profile, remoteDirs }).success, false);
     }
     assert.equal(profileSchema.safeParse({ ...profile, remoteDirs: ["/srv/app", "/srv/app2"] }).success, true);
+    for (const dir of ["/tmp", "/tmp/", "/data/tmp", "/var/tmp"]) {
+      assert.equal(isSafeRemoteTempDir(dir), true, dir);
+      assert.equal(profileSchema.safeParse({ ...profile, remoteTempDir: dir }).success, true, dir);
+    }
+    for (const dir of ["/", "tmp", "/etc/tmp", "/data/../tmp", "/data/./tmp"]) {
+      assert.equal(isSafeRemoteTempDir(dir), false, dir);
+      assert.equal(profileSchema.safeParse({ ...profile, remoteTempDir: dir }).success, false, dir);
+    }
+    const { remoteTempDir: _, ...withoutTemp } = profile;
+    assert.equal(profileSchema.parse(withoutTemp).remoteTempDir, "/tmp");
     await writeFile(file, "invalid");
     await assert.rejects(loadConfig(file), /读取配置失败/);
   } finally { await rm(temporary, { recursive: true, force: true }); }
@@ -211,6 +221,35 @@ test("一份产物发布到多个远程目录：只构建上传一次，失败�
       if (event.text.includes("upload-ready")) controller.abort();
     }, controller.signal), /操作已取消/);
     await assert.rejects(stat((await uploadedDirs())[2]!));
+  } finally {
+    process.chdir(originalCwd);
+    process.env.PATH = originalPath;
+    await rm(temporary, { recursive: true, force: true });
+  }
+});
+
+test("支持自定义远程临时目录：自动创建基础目录，子目录 0700 且清理时保留基础目录", { skip: posixOnly }, async () => {
+  const temporary = await realpath(await mkdtemp(path.join(tmpdir(), "code-deploy-custom-tmp-test-")));
+  const originalPath = process.env.PATH;
+  const originalCwd = process.cwd();
+  try {
+    const project = path.join(temporary, "project");
+    const bin = path.join(temporary, "bin");
+    const target = path.join(temporary, "server/dist");
+    const customTmp = path.join(temporary, "custom-tmp/nested");
+    const uploads = path.join(temporary, "uploads.log");
+    await mkdir(project); await mkdir(bin);
+    const options = `while [ "$#" -gt 0 ]; do case "$1" in -o|-p|-P) shift 2;; *) break;; esac; done`;
+    await writeFile(path.join(bin, "scp"), `#!/bin/sh\n${options}\ndestination=\${2#*:}\nprintf '%s\\n' "$destination" >> ${quote(uploads)}\n${quote(process.execPath)} -e 'const fs = require("node:fs"); if ((fs.statSync(require("node:path").dirname(process.argv[1])).mode & 511) !== 448) process.exit(1)' "$destination" || exit 1\ncp "$1" "$destination"\n`, { mode: 0o700 });
+    await writeFile(path.join(bin, "ssh"), `#!/bin/sh\n${options}\nshift\nexec /bin/sh -c "$1"\n`, { mode: 0o700 });
+    process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
+    process.chdir(project);
+    await deploy({ ...profile, projectDir: project, lockBranch: false, checkGit: false, remoteDirs: [target], remoteTempDir: `${customTmp}/` }, () => {});
+    assert.equal(await readFile(path.join(target, "index.html"), "utf8"), "new");
+    const uploadedDir = path.dirname((await readFile(uploads, "utf8")).trim());
+    assert.equal(path.dirname(uploadedDir), customTmp);
+    await assert.rejects(stat(uploadedDir));
+    assert.equal((await stat(customTmp)).isDirectory(), true);
   } finally {
     process.chdir(originalCwd);
     process.env.PATH = originalPath;

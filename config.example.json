@@ -11,6 +11,7 @@
       "remoteDirs": [
         "/data/web/example_test/dist"
       ],
+      "remoteTempDir": "/tmp",
       "buildCommand": "npm run build",
       "outputDir": "dist",
       "expectedBranch": "main",
